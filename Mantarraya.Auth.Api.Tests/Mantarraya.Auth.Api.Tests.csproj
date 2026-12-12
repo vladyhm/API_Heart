@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mantarraya.Auth.Api\Mantarraya.Auth.Api.csproj" />
+    <Compile Include="..\..\Hineba\Shared\Hineba.AlphaInventory.Tests\AlphaInventoryTestData.cs" Link="AlphaInventoryTestData.cs" />
+  </ItemGroup>
+
+</Project>

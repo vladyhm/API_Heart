@@ -1,0 +1,25 @@
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+IF DB_NAME() <> N'MarVirtualDb_Dev'
+BEGIN
+    ;THROW 51600, 'SPEC004: ejecutar únicamente en MarVirtualDb_Dev.', 1;
+END;
+GO
+IF OBJECT_ID(N'MARVIRTUAL.ChatMessages', N'U') IS NOT NULL
+   AND (EXISTS (SELECT 1 FROM MARVIRTUAL.ChatMessages)
+        OR EXISTS (SELECT 1 FROM MARVIRTUAL.ChatConversations))
+    THROW 51620, 'Rollback stopped: chat history exists. Archive or delete it explicitly before removing SPEC 004 objects.', 1;
+GO
+DROP PROCEDURE IF EXISTS MARVIRTUAL.Chat_SaveConversationTurn;
+DROP PROCEDURE IF EXISTS MARVIRTUAL.Chat_GetConversation;
+DROP PROCEDURE IF EXISTS MARVIRTUAL.Chat_ListConversations;
+DROP PROCEDURE IF EXISTS MARVIRTUAL.Chat_QueryUserAccess;
+DROP PROCEDURE IF EXISTS MARVIRTUAL.Chat_AssertFaroAdmin;
+GO
+DROP TABLE IF EXISTS MARVIRTUAL.ChatMessages;
+DROP TABLE IF EXISTS MARVIRTUAL.ChatConversations;
+GO
+IF SCHEMA_ID(N'MARVIRTUAL') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.objects WHERE schema_id=SCHEMA_ID(N'MARVIRTUAL'))
+    DROP SCHEMA MARVIRTUAL;
+GO

@@ -1,0 +1,31 @@
+@Mantarraya.Auth.Api_HostAddress = http://localhost:5008
+@BearerToken = REPLACE_WITH_JWT_TOKEN
+
+GET {{Mantarraya.Auth.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
+
+# Speech token endpoint
+# Required configuration keys:
+# - AZURE_SPEECH_KEY
+# - AZURE_SPEECH_REGION
+# This endpoint requires Authorization: Bearer <token>
+GET {{Mantarraya.Auth.Api_HostAddress}}/api/speech/token
+Accept: application/json
+Authorization: Bearer {{BearerToken}}
+
+###
+
+# Contact form endpoint
+POST {{Mantarraya.Auth.Api_HostAddress}}/api/contact/send-message
+Content-Type: application/json
+
+{
+  "fullName": "Juan Perez",
+  "email": "juan.perez@correo.com",
+  "phone": "5512345678",
+  "message": "Quiero informacion sobre el desarrollo de una aplicacion."
+}
+
+###
