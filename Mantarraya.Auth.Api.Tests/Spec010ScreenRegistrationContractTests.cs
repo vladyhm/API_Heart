@@ -98,7 +98,7 @@ internal static class Spec010ScreenRegistrationContractTests
         var activeMessage = (string?)method.Invoke(null, [intent, activeMatch]);
         Check("application-screen-active-without-screens-is-specific", activeMessage == "Esta aplicación no tiene pantallas asociadas.");
         var missingMessage = (string?)method.Invoke(null, [intent, Array.Empty<ScreenApplicationOption>()]);
-        Check("application-screen-without-active-match-is-generic", missingMessage == "No encontré registros activos que coincidan con esa consulta.");
+        Check("application-screen-without-active-match-identifies-missing-application", missingMessage == "No encontré una aplicación activa con ese nombre o código. Verifica el dato e inténtalo de nuevo.");
         var otherRelation = (string?)method.Invoke(null, [intent with { RelationCode = "COMPANY_APPLICATION" }, activeMatch]);
         Check("other-relations-keep-generic-empty", otherRelation == "No encontré registros activos que coincidan con esa consulta.");
     }

@@ -22,7 +22,9 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
         ? new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new Mantarraya.Auth.Api.Models.Turnno.KioskDeviceApiError("INPUT","INVALID_REQUEST"))
         : context.HttpContext.Request.Path.StartsWithSegments("/api/hineba/catalogo", StringComparison.OrdinalIgnoreCase)
             ? new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new Mantarraya.Auth.Api.Models.HinebaCatalog.CatalogApiError("INVALID_REQUEST", "Los datos de la solicitud no son válidos."))
-        : fallback(context);
+            : context.HttpContext.Request.Path.StartsWithSegments("/api/rutto/catalogos", StringComparison.OrdinalIgnoreCase)
+                ? new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new Mantarraya.Auth.Api.Models.RuttoCatalog.CatalogError("INVALID_REQUEST", "Los datos de la solicitud no son válidos."))
+                : fallback(context);
 });
 var allowedCorsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
 builder.Services.AddCors(options =>
@@ -49,7 +51,9 @@ builder.Services.AddSwaggerGen(options =>
     options.SwaggerDoc("RAG-TURNNO", new OpenApiInfo { Title = "RAG-TURNNO", Version = "v1" });
     options.SwaggerDoc("Notifications", new OpenApiInfo { Title = "Notifications", Version = "v1" });
     options.SwaggerDoc("RAG-INVENTORY", new OpenApiInfo { Title = "RAG-INVENTORY", Version = "v1" });
+    options.SwaggerDoc("RAG-ZonaAzul", new OpenApiInfo { Title = "RAG-ZonaAzul", Version = "v1" });
     options.SwaggerDoc("RAG-MarVirtual", new OpenApiInfo { Title = "RAG-MarVirtual", Version = "v1" });
+    options.SwaggerDoc("RAG-RUTTO", new OpenApiInfo { Title = "RAG-RUTTO", Version = "v1" });
     options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Name = "Authorization",
@@ -61,6 +65,7 @@ builder.Services.AddSwaggerGen(options =>
     });
     options.OperationFilter<LivenessBearerSecurityOperationFilter>();
     options.OperationFilter<HinebaCatalogBearerSecurityOperationFilter>();
+    options.OperationFilter<RuttoCatalogBearerSecurityOperationFilter>();
     options.OperationFilter<HinebaInventoryAdjustmentOperationFilter>();
     options.SchemaFilter<HinebaCatalogRequestSchemaFilter>();
 
@@ -82,6 +87,10 @@ builder.Services.Configure<RagChatFoundryOptions>(builder.Configuration.GetSecti
 builder.Services.AddScoped<RagMarVirtualRepository>();
 builder.Services.AddScoped<ApplicationRegistrationRepository>();
 builder.Services.AddScoped<ScreenRegistrationRepository>();
+builder.Services.AddScoped<RoleRegistrationRepository>();
+builder.Services.AddScoped<UserRegistrationRepository>();
+builder.Services.AddScoped<CompanyApplicationLinkRepository>();
+builder.Services.AddScoped<RoleScreenLinkRepository>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => FoundryRagChatIntentClassifier.CreateApplicationCredential());
 builder.Services.AddHttpClient<IRagChatIntentClassifier, FoundryRagChatIntentClassifier>((serviceProvider, client) =>
@@ -90,8 +99,10 @@ builder.Services.AddHttpClient<IRagChatIntentClassifier, FoundryRagChatIntentCla
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(options.AgentTimeoutSeconds, 1, 120));
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<AuthRepository>();
+builder.Services.AddScoped<RuttoCatalogRepository>();
 builder.Services.AddHttpClient<IGoogleIdTokenValidator, GoogleIdTokenValidator>();
 builder.Services.AddScoped<ErrorLogsRepository>();
+builder.Services.AddScoped<IZonaAzulRepository, ZonaAzulRepository>();
 builder.Services.AddScoped<NotificationsRepository>();
 builder.Services.AddScoped<IHinebaCatalogRepository, HinebaCatalogRepository>();
 builder.Services.AddScoped<IHinebaInventoryMobileService, HinebaInventoryMobileService>();
@@ -201,6 +212,10 @@ builder.Services.AddAuthorization(options =>
     RagTurnnoAccessPolicy.Configure(options);
     RagAlphaInventoryAccessPolicy.Configure(options);
     RagMarVirtualAccessPolicy.Configure(options);
+    options.AddPolicy(Mantarraya.Auth.Api.Models.RuttoCatalog.CatalogScope.Policy, policy => policy
+        .AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
+        .RequireAuthenticatedUser()
+        .RequireAssertion(context => Mantarraya.Auth.Api.Models.RuttoCatalog.CatalogScope.FromClaims(context.User) is not null));
     // Any endpoint that only declares [Authorize] is unavailable to a guest.
     options.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
@@ -224,7 +239,9 @@ app.UseSwaggerUI(options =>
     options.SwaggerEndpoint("/swagger/RAG-TURNNO/swagger.json", "RAG-TURNNO");
     options.SwaggerEndpoint("/swagger/Notifications/swagger.json", "Notifications");
     options.SwaggerEndpoint("/swagger/RAG-INVENTORY/swagger.json", "RAG-INVENTORY");
+    options.SwaggerEndpoint("/swagger/RAG-ZonaAzul/swagger.json", "RAG-ZonaAzul");
     options.SwaggerEndpoint("/swagger/RAG-MarVirtual/swagger.json", "RAG-MarVirtual");
+    options.SwaggerEndpoint("/swagger/RAG-RUTTO/swagger.json", "RAG-RUTTO");
 });
 
 app.UseHttpsRedirection();

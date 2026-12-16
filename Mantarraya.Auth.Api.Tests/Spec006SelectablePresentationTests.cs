@@ -15,6 +15,8 @@ public static class Spec006SelectablePresentationTests
         ("SPEC006 Q-011 preserves answer text while Q023-07/11/19 USER shortcuts use email", Q023UserAnswerTextRemainsOriginal),
         ("SPEC006 catalog prompts resolve all six entity listings deterministically", GenericCatalogPromptsResolveCorrectly),
         ("SPEC007 company code lookup uses global catalog without application links", CompanyCodeLookupUsesGlobalCatalog),
+        ("SPEC010 application name lookup uses shared verbs and the live catalog", ApplicationNameLookupUsesGlobalCatalog),
+        ("SPEC010 named role screen queries use all shared listing verbs", NamedRoleScreenLookupUsesSharedVerbs),
         ("SPEC007 accented company codes preserve CI_AS distinction", AccentedCompanyCodesRemainDistinct),
         ("SPEC007 typo user follow-up retains current application filter", TypoUserFollowupKeepsApplicationFilter),
         ("SPEC007 busca catalog pairs reuse deterministic canonical resolution", Spec007BuscaQueryAliasesTests.CatalogPairs),
@@ -60,6 +62,13 @@ public static class Spec006SelectablePresentationTests
         var method = typeof(RagMarVirtualController).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)
             ?? throw new Exception($"{methodName} was not found.");
         return (RagChatIntent?)method.Invoke(null, [question]);
+    }
+
+    private static RagChatIntent? ResolveDeterministic(string question)
+    {
+        var method = typeof(RagMarVirtualController).GetMethod("ResolveDeterministicIntent", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new Exception("ResolveDeterministicIntent was not found.");
+        return (RagChatIntent?)method.Invoke(null, [question, null]);
     }
 
     private static void Case48RoleUserFollowupKeepsEmailAndApplication()
@@ -244,6 +253,63 @@ public static class Spec006SelectablePresentationTests
             throw new Exception("The read-only catalog lookup must not capture the registration command.");
     }
 
+    private static void ApplicationNameLookupUsesGlobalCatalog()
+    {
+        var resolver = typeof(RagMarVirtualController).GetMethod("ResolveDeterministicIntent", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new Exception("ResolveDeterministicIntent was not found.");
+        var filter = typeof(RagMarVirtualController).GetMethod("FilterCatalogRows", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new Exception("FilterCatalogRows was not found.");
+        var rows = new[]
+        {
+            new RagExplorerRow("RUTTO WEB", "RUTTO", null, null, "Activa", null, null, null, "application-rutto"),
+            new RagExplorerRow("HINEBA", "HINEBA", null, null, "Activa", null, null, null, "application-hineba")
+        };
+
+        foreach (var verb in Mantarraya.Auth.Api.Services.RagChatCatalogLanguage.ListingVerbs)
+        {
+            var question = $"{verb} la aplicación de RUTTO WEB";
+            var intent = (RagChatIntent?)resolver.Invoke(null, [question, null]);
+            if (intent is not { CatalogEntityType: RagChatEntityType.APPLICATION, ListEntityOnly: true,
+                    RelationCode: "COMPANY_APPLICATION", DirectionCode: "RIGHT_TO_LEFT", ApplicationQuery: not null } ||
+                !string.Equals(intent.ApplicationQuery, "RUTTO WEB", StringComparison.OrdinalIgnoreCase) ||
+                intent.CompanyQuery is not null || intent.SubjectQuery is not null)
+                throw new Exception($"Shared verb '{verb}' did not resolve a filtered application catalog query.");
+
+            var matches = (IReadOnlyList<RagExplorerRow>)filter.Invoke(null, [intent, rows])!;
+            if (matches.Count != 1 || matches[0].LeftCode != "RUTTO")
+                throw new Exception($"Shared verb '{verb}' did not filter the live application catalog by name.");
+        }
+
+        var codeLookup = (RagChatIntent?)resolver.Invoke(null, ["busca la aplicación de RUTTO", null]);
+        if (codeLookup is not { CatalogEntityType: RagChatEntityType.APPLICATION, ApplicationQuery: not null, ListEntityOnly: true } ||
+            !string.Equals(codeLookup.ApplicationQuery, "RUTTO", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("An application code must resolve to the same dynamic application catalog lookup.");
+        var codeMatches = (IReadOnlyList<RagExplorerRow>)filter.Invoke(null, [codeLookup, rows])!;
+        if (codeMatches.Count != 1 || codeMatches[0].LeftName != "RUTTO WEB")
+            throw new Exception("An application code must return its current catalog name.");
+
+        var companyLookup = (RagChatIntent?)resolver.Invoke(null, ["busca las aplicaciones de RUTTO", null]);
+        if (companyLookup is not { RelationCode: "COMPANY_APPLICATION", DirectionCode: "LEFT_TO_RIGHT", CompanyQuery: not null } ||
+            !string.Equals(companyLookup.CompanyQuery, "RUTTO", StringComparison.OrdinalIgnoreCase) || companyLookup.CatalogEntityType is not null)
+            throw new Exception("The plural company-to-applications query must remain distinct from a singular application lookup.");
+    }
+
+    private static void NamedRoleScreenLookupUsesSharedVerbs()
+    {
+        var resolver = typeof(RagMarVirtualController).GetMethod("ResolveDeterministicIntent", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new Exception("ResolveDeterministicIntent was not found.");
+        foreach (var verb in Mantarraya.Auth.Api.Services.RagChatCatalogLanguage.ListingVerbs)
+        {
+            var intent = (RagChatIntent?)resolver.Invoke(null, [$"{verb} las pantallas del rol HINADMIN-HINEBA", null]);
+            if (intent is not { RelationCode: "SCREEN_ROLE", DirectionCode: "RIGHT_TO_LEFT", SubjectQuery: "HINADMIN", ApplicationQuery: "HINEBA", OutputEntityType: RagChatEntityType.SCREEN, SourceEntityType: RagChatEntityType.ROLE })
+                throw new Exception($"Named role screen query failed for registered verb '{verb}': {intent?.RelationCode}/{intent?.DirectionCode}/{intent?.SubjectQuery}/{intent?.ApplicationQuery}.");
+        }
+
+        var standalone = (RagChatIntent?)resolver.Invoke(null, ["dame las pantallas del rol HINADMIN", null]);
+        if (standalone is not { RelationCode: "SCREEN_ROLE", DirectionCode: "RIGHT_TO_LEFT", SubjectQuery: "HINADMIN", ApplicationQuery: null })
+            throw new Exception("Standalone role name should not invent an application filter.");
+    }
+
     private static void AccentedCompanyCodesRemainDistinct()
     {
         static RagChatIntent? ResolveCode(string code)
@@ -353,14 +419,24 @@ public static class Spec006SelectablePresentationTests
 
     private static void RolesByEmailResolveDeterministically()
     {
-        foreach (var question in new[] { "dame los roles de vladyhm@gmail.com", "roles de vladyhm@gmail.com", "dime los roles de vladyhm@gmail.com" })
+        foreach (var verb in Mantarraya.Auth.Api.Services.RagChatCatalogLanguage.ListingVerbs)
         {
-            var intent = Resolve("TryResolveUserRoleListingQuestion", question)
+            var question = $"{verb} los roles de vladyhm@gmail.com";
+            var intent = ResolveDeterministic(question)
                 ?? throw new Exception($"Role-by-email prompt was not resolved: {question}");
             if (intent.RelationCode != "ROLE_USER" || intent.DirectionCode != "RIGHT_TO_LEFT" ||
-                intent.SubjectQuery != "vladyhm@gmail.com" || intent.ApplicationQuery is not null)
+                intent.SubjectQuery != "vladyhm@gmail.com" || intent.ApplicationQuery is not null ||
+                intent.SourceEntityType != RagChatEntityType.USER)
                 throw new Exception($"Role-by-email prompt has incorrect subject/application: {question}");
         }
+
+        var applicationCatalog = Resolve("TryResolveRoleCatalogQuestion", "dame los roles de la aplicación RUTTO WEB")
+            ?? throw new Exception("Application role catalog prompt was not resolved.");
+        if (applicationCatalog.RelationCode != "ROLE_DESCRIPTION" ||
+            !string.Equals(applicationCatalog.ApplicationQuery, "RUTTO WEB", StringComparison.OrdinalIgnoreCase))
+            throw new Exception("Application role catalog listing must continue resolving an application name rather than a user.");
+        if (Resolve("TryResolveRoleCatalogQuestion", "dame los roles de vladyhm@gmail.com") is not null)
+            throw new Exception("An email must not be accepted as an application role catalog filter.");
 
         var filtered = Resolve("TryResolveUserRoleListingQuestion", "dame los roles de vladyhm@gmail.com en REVANNCHA")
             ?? throw new Exception("Filtered role-by-email prompt was not resolved.");

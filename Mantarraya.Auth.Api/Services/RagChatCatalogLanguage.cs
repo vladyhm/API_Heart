@@ -19,7 +19,7 @@ public static class RagChatCatalogLanguage
         };
     }
     public static IReadOnlyList<string> ListingVerbs { get; } =
-    ["traeme", "traime", "dame", "dime", "busca", "pasame", "muestrame", "ensename", "listame", "enumerame", "quiero ver", "lista", "lista de", "catalogo de"];
+    ["traeme", "traime", "treme", "dame", "dime", "busca", "pasame", "muestrame", "ensename", "listame", "enlista", "enlistame", "enumerame", "quiero ver", "lista", "lista de", "catalogo de"];
 
     public static IReadOnlyList<Definition> Entities { get; } = new Definition[]
     {

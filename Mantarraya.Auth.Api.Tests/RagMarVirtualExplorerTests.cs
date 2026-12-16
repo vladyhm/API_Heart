@@ -9,6 +9,8 @@ internal static class RagMarVirtualExplorerTests
     [
         ("SPEC005 followup Roles retains selected user without Foundry classification", RolesFollowupRetainsUser),
         ("SPEC005 Faro screens clarification preserves application and accepts username", FaroScreensClarification),
+        ("SPEC010 application filters resolve dynamically for new catalog names", DynamicApplicationFiltersResolve),
+        ("SPEC010 role and user query phrases accept all registered verbs", DynamicRoleAndUserListingVerbsResolve),
         ("SPEC007 historical and canonical query pairs preserve deterministic intent without remote calls", Spec007QueryRegressionPairsStaySafe),
         ("SPEC005 followup Pantallas on a user resolves effective screens", ScreensFollowupResolvesVisibleScreens),
         ("SPEC005 entity choice refines stored relation without Foundry classification", EntitySelectionUsesContext),
@@ -368,8 +370,9 @@ internal static class RagMarVirtualExplorerTests
                 throw new Exception($"A multiword application name must resolve from the screen phrase: {question}");
         }
 
-        if (resolve.Invoke(null, ["dame las pantallas de RUTTO"]) is not null)
-            throw new Exception("An unlisted single-token application without an explicit application qualifier must not bypass existing disambiguation.");
+        var unlistedSingleToken = (RagChatIntent?)resolve.Invoke(null, ["dame las pantallas de RUTTO"]);
+        if (unlistedSingleToken is not { RelationCode: "APPLICATION_SCREEN", ApplicationQuery: "RUTTO", NeedsClarification: false })
+            throw new Exception("An unlisted single-token application must resolve dynamically without a fixed application allowlist.");
 
         var companyResolver = controller.GetMethod("TryResolveCompanyApplicationsQuestion", flags)!;
         var companyApplications = (RagChatIntent?)companyResolver.Invoke(null, ["Busca las aplicaciones de Transportes El Minero"]);
@@ -383,6 +386,68 @@ internal static class RagMarVirtualExplorerTests
             throw new Exception("The traime alias must preserve the explicit company application filter.");
     }
 
+    private static void DynamicApplicationFiltersResolve()
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var resolve = typeof(RagMarVirtualController).GetMethod("ResolveDeterministicIntent", flags)
+            ?? throw new Exception("Deterministic chat resolver was not found.");
+        const string newApplication = "Aplicación Nueva 2040";
+
+        var screens = (RagChatIntent?)resolve.Invoke(null, [$"Dame las pantallas de la aplicación {newApplication}", null]);
+        if (screens is not { RelationCode: "APPLICATION_SCREEN", ApplicationQuery: "APLICACIÓN NUEVA 2040", OutputEntityType: RagChatEntityType.SCREEN })
+            throw new Exception("A new multiword application must resolve for its screen catalog without a known-code list.");
+
+        var users = (RagChatIntent?)resolve.Invoke(null, [$"Dime los usuarios del rol OPERADOR en la aplicación {newApplication}", null]);
+        if (users is not { RelationCode: "ROLE_USER", DirectionCode: "LEFT_TO_RIGHT", SubjectQuery: "OPERADOR", ApplicationQuery: "APLICACIÓN NUEVA 2040", OutputEntityType: RagChatEntityType.USER })
+            throw new Exception($"A new multiword application must remain as the filter for users by role. Got {users?.RelationCode}/{users?.DirectionCode}/{users?.SubjectQuery}/{users?.ApplicationQuery}/{users?.OutputEntityType}.");
+
+        var roleDescription = (RagChatIntent?)resolve.Invoke(null, [$"Dame la descripción del rol OPERADOR en la aplicación {newApplication}", null]);
+        if (roleDescription is not { RelationCode: "ROLE_DESCRIPTION", ApplicationQuery: "Aplicación Nueva 2040" })
+            throw new Exception("A new multiword application must remain as the role-description filter.");
+    }
+
+    private static void DynamicRoleAndUserListingVerbsResolve()
+    {
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static;
+        var resolver = typeof(RagMarVirtualController).GetMethod("ResolveDeterministicIntent", flags)
+            ?? throw new Exception("Deterministic chat resolver was not found.");
+        var refine = typeof(RagMarVirtualController).GetMethod("RefineImplicitRoleSourceAsync", flags)
+            ?? throw new Exception("Implicit role source resolver was not found.");
+        const string applicationName = "Sistema Nuevo 2040";
+        var application = new RagExplorerRow { LeftName = applicationName, LeftCode = "APP2040" };
+        Task<IReadOnlyList<RagExplorerRow>> ListCatalog(RagChatEntityType entityType, CancellationToken _) =>
+            Task.FromResult<IReadOnlyList<RagExplorerRow>>(entityType == RagChatEntityType.APPLICATION
+                ? [application]
+                : Array.Empty<RagExplorerRow>());
+
+        foreach (var verb in RagChatCatalogLanguage.ListingVerbs)
+        {
+            var roleQuestion = $"{verb} los roles de {applicationName}";
+            var roleIntent = (RagChatIntent?)resolver.Invoke(null, [roleQuestion, null]);
+            if (roleIntent is null)
+                throw new Exception($"Registered verb '{verb}' did not resolve an application role query.");
+            var refinedRole = ((Task<RagChatIntent>)refine.Invoke(null,
+                [roleQuestion, roleIntent, (Func<RagChatEntityType, CancellationToken, Task<IReadOnlyList<RagExplorerRow>>>)ListCatalog, CancellationToken.None])!)
+                .GetAwaiter().GetResult();
+            if (refinedRole.RelationCode != "APPLICATION_ROLE" || refinedRole.ApplicationQuery != "APP2040")
+                throw new Exception($"Registered verb '{verb}' did not preserve the live application filter for roles. initial={roleIntent.RelationCode}/{roleIntent.ApplicationQuery}/{roleIntent.SubjectQuery}/{roleIntent.SourceEntityType}; refined={refinedRole.RelationCode}/{refinedRole.ApplicationQuery}/{refinedRole.SubjectQuery}/{refinedRole.SourceEntityType}.");
+
+            var userQuestion = $"{verb} los usuarios de {applicationName}";
+            var userIntent = (RagChatIntent?)resolver.Invoke(null, [userQuestion, null]);
+            if (userIntent is not { RelationCode: "APPLICATION_USER", DirectionCode: "LEFT_TO_RIGHT",
+                    ApplicationQuery: not null, ListEntityOnly: true } ||
+                !string.Equals(userIntent.ApplicationQuery, applicationName, StringComparison.OrdinalIgnoreCase))
+                throw new Exception($"Registered verb '{verb}' did not preserve the application filter for users.");
+
+            var screenQuestion = $"{verb} la pantalla principal en {applicationName}";
+            var screenIntent = (RagChatIntent?)resolver.Invoke(null, [screenQuestion, null]);
+            if (screenIntent is not { RelationCode: "APPLICATION_SCREEN", DirectionCode: "LEFT_TO_RIGHT",
+                    SubjectQuery: "principal", ApplicationQuery: not null, SourceEntityType: RagChatEntityType.APPLICATION,
+                    OutputEntityType: RagChatEntityType.SCREEN } ||
+                !string.Equals(screenIntent.ApplicationQuery, applicationName, StringComparison.OrdinalIgnoreCase))
+                throw new Exception($"Registered verb '{verb}' did not resolve a named screen with an explicit application filter.");
+        }
+    }
     private static void Spec007QueryRegressionPairsStaySafe()
     {
         var pairs = new (string Historical, string Canonical)[]

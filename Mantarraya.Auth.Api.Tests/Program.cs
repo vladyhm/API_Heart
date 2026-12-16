@@ -9,6 +9,31 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
+if (args.Length == 2 && args[0] == "--spec014-role-screen-link-contract")
+{
+    Environment.ExitCode = Spec014RoleScreenLinkContractTests.Run(args[1]);
+    return;
+}
+if (args.Length == 2 && args[0] == "--spec013-company-application-link-contract")
+{
+    Environment.ExitCode = Spec013CompanyApplicationLinkContractTests.Run(args[1]);
+    return;
+}
+if (args.Length == 2 && args[0] == "--spec011-role-registration-focused-auth")
+{
+    Environment.ExitCode = await Spec011FocusedAuthorizationTests.RunAsync(args[1]);
+    return;
+}
+if (args.Length == 2 && args[0] == "--spec011-role-registration-contract")
+{
+    Environment.ExitCode = Spec011RoleRegistrationContractTests.Run(args[1]);
+    return;
+}
+if (args.Length == 2 && args[0] == "--spec012-user-registration-contract")
+{
+    Environment.ExitCode = Spec012UserRegistrationContractTests.Run(args[1]);
+    return;
+}
 if (args.Length == 2 && args[0] == "--spec010-screen-registration-contract")
 {
     Environment.ExitCode = Spec010ScreenRegistrationContractTests.Run(args[1]);
@@ -886,5 +911,6 @@ sealed class QueuedHttpMessageHandler : HttpMessageHandler
         return Task.FromResult(_responses.Dequeue());
     }
 }
+
 
 
